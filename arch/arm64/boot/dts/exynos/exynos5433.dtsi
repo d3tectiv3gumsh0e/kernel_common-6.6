@@ -87,7 +87,7 @@
 		cpu0: cpu@100 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b010>;
 			reg = <0x100>;
 			clocks = <&cmu_apollo CLK_SCLK_APOLLO>;
@@ -106,7 +106,7 @@
 		cpu1: cpu@101 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b014>;
 			reg = <0x101>;
 			operating-points-v2 = <&cluster_a53_opp_table>;
@@ -123,7 +123,7 @@
 		cpu2: cpu@102 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b018>;
 			reg = <0x102>;
 			operating-points-v2 = <&cluster_a53_opp_table>;
@@ -140,7 +140,7 @@
 		cpu3: cpu@103 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a53";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b01c>;
 			reg = <0x103>;
 			operating-points-v2 = <&cluster_a53_opp_table>;
@@ -157,7 +157,7 @@
 		cpu4: cpu@0 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a57";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b000>;
 			reg = <0x0>;
 			clocks = <&cmu_atlas CLK_SCLK_ATLAS>;
@@ -176,7 +176,7 @@
 		cpu5: cpu@1 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a57";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b004>;
 			reg = <0x1>;
 			operating-points-v2 = <&cluster_a57_opp_table>;
@@ -193,7 +193,7 @@
 		cpu6: cpu@2 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a57";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b008>;
 			reg = <0x2>;
 			operating-points-v2 = <&cluster_a57_opp_table>;
@@ -210,7 +210,7 @@
 		cpu7: cpu@3 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a57";
-			enable-method = "spin-table";
+			enable-method = "exynos5433-smp";
 			cpu-release-addr = <0x0207b00c>;
 			reg = <0x3>;
 			operating-points-v2 = <&cluster_a57_opp_table>;
