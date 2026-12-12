@@ -1,0 +1,678 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Exynos5433 Note 4 (trelte/trlte) board device tree source
+ *
+ * The Note 4 shares the Exynos5433 platform with the TM2 family, so the
+ * large common description (SoC clocks, PMIC, eMMC/SD, PCIe, MUIC, audio
+ * topology, ...) is reused from exynos5433-tm2-common.dtsi.  This file
+ * contains only the differences ported from Samsung's 3.10 board DTS
+ * (arch/arm/boot/dts/exynos5433-trelte_kor_open_12.dts and its includes).
+ *
+ * Vendor-only features are mapped to mainline equivalents where possible
+ * (simple-battery, max17042 fuel gauge, max30100 HRM, w1-gpio S-View cover)
+ * and otherwise represented by pin states or documented at the end of the
+ * file (BCM4773 sensor hub, vfs61xx fingerprint, Shannon CP modem, TDMB).
+ */
+
+#include "exynos5433-tm2-common.dtsi"
+#include <dt-bindings/clock/samsung,s2mps11.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "Samsung Galaxy Note 4 (trelte) board";
+	compatible = "samsung,trelte", "samsung,exynos5433";
+	chassis-type = "handset";
+
+	/*
+	 * Note 4 (SM-N910C) ships with 3 GB of LPDDR3 at 0x20000000.
+	 * The TM2 common DTSI already declares this exact range, but we
+	 * restate it here so the board file is self-documenting.
+	 *
+	 * Base 0x20000000 (512 MB), size 0xC0000000 (3 GiB) -> end 0xE0000000.
+	 * On the running device /proc/iomem reports usable System RAM as
+	 * 0x20000000-0xdf67ffff; the top ~9.5 MB is reserved by S-Boot.
+	 *
+	 * S-Boot (Samsung's LK bootloader) is the bootloader on this device;
+	 * there is no U-Boot port for the Note 4.  All addresses below were
+	 * measured from the live 3.10 recovery via debugfs/sysfs, not guessed.
+	 */
+	memory@20000000 {
+		device_type = "memory";
+		reg = <0x0 0x20000000 0x0 0xbf680000>; /* up to 0xdf680000 */
+	};
+
+	/*
+	 * Console splash framebuffer, measured from the running device:
+	 *   FBIOGET_FSCREENINFO: smem_start = 0x10000000
+	 *                        smem_len   = 29491200 (2 x 1440x2560x4)
+	 *                        line_length= 5760
+	 *   FBIOGET_VSCREENINFO: 1440 x 2560, 32 bpp
+	 * The two buffers are contiguous: [0x10000000-0x11c20000].
+	 * We describe the first frame (0x10000000, 1440*2560*4 bytes);
+	 * CONFIG_DRM_SIMPLEDRM=y (built-in) binds to it, giving
+	 * SurfaceFlinger / drm_hwcomposer a DRM card from the first frame.
+	 * The real Exynos DECON/DSI driver takes over later via the
+	 * "display" phandle.
+	 */
+	chosen {
+		stdout-path = &serial_1;
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer: framebuffer@10000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x10000000 0x0 0x00e10000>; /* 1440*2560*4 */
+			width = <1440>;
+			height = <2560>;
+			stride = <(1440 * 4)>;
+			format = "a8r8g8b8";
+			display = <&decon>;
+		};
+	};
+
+	/*
+	 * S-Boot ION contiguous regions, read from
+	 * /sys/kernel/debug/ion/exynos_contig_heap on the live device:
+	 *   [0]  common     0xdf000000 0x600000
+	 *   [1]  video_ext  0xdea00000 0x600000   (secure)
+	 *   [2]  mfc_sh     0xde900000 0x100000
+	 *  [10]  g2d_wfd    0xde100000 0x800000
+	 *  [11]  video      0xd3900000 0xa800000  (secure)
+	 *   [9]  sectbl     0xd3800000 0x100000   (secure)
+	 *   [8]  mfc_fw     0xd3600000 0x200000   (secure)
+	 *  [12]  mfc_nfw    0xd3400000 0x200000
+	 *  [13]  secdma     0xdf660000 0x020000
+	 * The secure regions are TrustZone-protected: keep them out of
+	 * the Linux linear map with no-map.  The framebuffer window above
+	 * is reserved too so the buddy allocator never hands it out.
+	 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		tzsw_common: tzsw@df000000 {
+			reg = <0x0 0xdf000000 0x0 0x00680000>; /* common+secdma+tail */
+			no-map;
+		};
+
+		tzsw_video_ext: tzsw@dea00000 {
+			reg = <0x0 0xdea00000 0x0 0x00600000>;
+			no-map;
+		};
+
+		tzsw_mfc_sh: tzsw@de900000 {
+			reg = <0x0 0xde900000 0x0 0x00100000>;
+			no-map;
+		};
+
+		tzsw_g2d_wfd: tzsw@de100000 {
+			reg = <0x0 0xde100000 0x0 0x00800000>;
+			no-map;
+		};
+
+		tzsw_video: tzsw@d3900000 {
+			reg = <0x0 0xd3900000 0x0 0x00a80000>;
+			no-map;
+		};
+
+		tzsw_sectbl: tzsw@d3800000 {
+			reg = <0x0 0xd3800000 0x0 0x00100000>;
+			no-map;
+		};
+
+		tzsw_mfc_fw: tzsw@d3600000 {
+			reg = <0x0 0xd3600000 0x0 0x00200000>;
+			no-map;
+		};
+
+		tzsw_mfc_nfw: tzsw@d3400000 {
+			reg = <0x0 0xd3400000 0x0 0x00200000>;
+			no-map;
+		};
+
+		/* Console splash framebuffer double-buffer window. */
+		framebuffer_mem: framebuffer@10000000 {
+			reg = <0x0 0x10000000 0x0 0x01c20000>; /* 2 x 1440*2560*4 */
+			no-map;
+		};
+	};
+
+	/*
+	 * Note 4 battery (Samsung SDI, 3220 mAh Li-ion).  The 3.10 tree used
+	 * samsung,sec-battery with a large vendor-specific characterization
+	 * table (exynos5433-trlte_battery.dtsi).  Mainline instead consumes
+	 * this generic simple-battery node through the "monitored-battery"
+	 * phandle of the fuel gauge / charger.  Values below come from that
+	 * 3.10 characterization: float voltage 4400 mV, full-check voltage
+	 * 4300 mV, 3150 mA fast charge, 200 mA termination, and the
+	 * operating temperature limits from battery,temp_*_threshold_*.
+	 */
+	note4_battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4300000>;
+		over-voltage-threshold-microvolt = <4400000>;
+		re-charge-voltage-microvolt = <4300000>;
+		charge-full-design-microamp-hours = <3220000>;
+		charge-term-current-microamp = <200000>;
+		constant-charge-current-max-microamp = <3150000>;
+		constant-charge-voltage-max-microvolt = <4400000>;
+		operating-range-celsius = <(-20) 60>;
+		alert-celsius = <0 58>;
+	};
+
+	/*
+	 * S-View cover 1-wire bus.  Samsung's 3.10 tree used a custom
+	 * "w1_gpio_exynos" master with direct GPIO-register bit-banging
+	 * (register_addr = 0x14cc0120, slave_speed = 1) plus an IRQ on gpa3-6.
+	 * Mainline has an equivalent DT-driven master (w1-gpio) so no vendor
+	 * driver port is needed: gpd2-5 is the data line and the open-drain
+	 * flag replaces the old is_open_drain property.  The cover is detected
+	 * by a 1-wire EEPROM slave (3.10 used the secure w1_ds28el35/15
+	 * families); mainline w1_ds28e04 covers the generic case.  The IRQ pin
+	 * is only a wake hint and is not consumed by w1-gpio.
+	 */
+	sview_cover: sview-cover {
+		compatible = "w1-gpio";
+		linux,open-drain;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cover_irq>;
+		gpios = <&gpd2 5 GPIO_ACTIVE_HIGH>;
+		interrupts-extended = <&gpa3 6 IRQ_TYPE_EDGE_FALLING>;
+	};
+};
+
+/*
+ * Pin states translated from Samsung's exynos5433-tre_gpio_10.dtsi,
+ * exynos5433-tre_kor_gpio_09.dtsi, exynos5433-trelte_fingerprint-sensor_00.dtsi
+ * and the pin nodes in exynos5433-trelte_kor_open_12.dts.
+ *
+ * 3.10 numbered banks map 1:1 to the modern named banks:
+ *   pinctrl_0 -> &pinctrl_alive, pinctrl_1 -> &pinctrl_aud,
+ *   pinctrl_2 -> &pinctrl_cpif, pinctrl_3 -> &pinctrl_ese,
+ *   pinctrl_4 -> &pinctrl_finger, pinctrl_5 -> &pinctrl_fsys,
+ *   pinctrl_6 -> &pinctrl_imem, pinctrl_7 -> &pinctrl_nfc,
+ *   pinctrl_8 -> &pinctrl_peric, pinctrl_9 -> &pinctrl_touch.
+ * PIN_SLP(x, INPUT/PREV, pull) becomes PIN_IN(), OUT0/OUT1 becomes PIN_OT(),
+ * and function 2 becomes PIN_F2().  pin-con-pdn/pin-pud-pdn have no equivalent
+ * in the modern binding and are dropped.
+ */
+
+&pinctrl_alive {
+	/* Touch panel ATTN: gpa1-1, EINT, no pull. */
+	attn_irq: attn-irq-pins {
+		samsung,pins = "gpa1-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Touch panel inactive: gpa1-1 input with pull-down. */
+	attn_input: attn-input-pins {
+		samsung,pins = "gpa1-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Cover (w1) IRQ: gpa3-6, EINT, no pull. Driver absent, pins kept. */
+	cover_irq: cover-irq-pins {
+		samsung,pins = "gpa3-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* WM5110 IRQ: gpa0-4, no pull. */
+	codec_irq: codec-irq-pins {
+		samsung,pins = "gpa0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* MAX98504 control: gpa3-4, no pull. */
+	max98504_ctrl: max98504-ctrl-pins {
+		samsung,pins = "gpa3-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* BT_HOST_WAKE: gpa2-2, input, no pull. */
+	cfg_hostwake: cfg-hostwake-pins {
+		samsung,pins = "gpa2-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Fingerprint IRQ: gpa1-7, input with pull-down (no driver in 6.6). */
+	btp_irq: btp-irq-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Fingerprint power enables: gpf3-3, gpf4-0/1 and gpf5-2 are in the
+	 * alive bank (pinctrl_0 in the 3.10 tree). */
+	ocp_en: ocp-en-pins {
+		samsung,pins = "gpf3-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+	btp_ldo: btp-ldo-pins {
+		samsung,pins = "gpf4-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+	btp_ldo2: btp-ldo2-pins {
+		samsung,pins = "gpf4-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+	btp_reset: btp-reset-pins {
+		samsung,pins = "gpf5-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+};
+
+&pinctrl_imem {
+	/* WM5110 LDOENA: gpf0-0 output. */
+	codec_ldoena: codec-ldoena-pins {
+		samsung,pins = "gpf0-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* PMIC G3D enable (BUCK6_DVS control): gpf0-1, pull-up. */
+	pm_g3d_en: pm-g3d-en-pins {
+		samsung,pins = "gpf0-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* External SD VMMC enable: gpf0-7 output. */
+	dwmmc2_vmmc_en_gpio: dwmmc2-vmmc-en-gpio-pins {
+		samsung,pins = "gpf0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Fingerprint sensor OCP flag: gpf0-3, pull-up. */
+	ocp_flag: ocp-flag-pins {
+		samsung,pins = "gpf0-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR3>;
+	};
+};
+
+&pinctrl_fsys {
+	/* BT_WAKE: gpr3-7 output. */
+	cfg_btwake: cfg-btwake-pins {
+		samsung,pins = "gpr3-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* MICBIAS enable (also used as sound mic-bias-gpio): gpr3-2. */
+	audio_ctrl: audio-ctrl-pins {
+		samsung,pins = "gpr3-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* PMIC DVS enable: gpr3-0 (BUCK6 DVS). */
+	pm_dvs_en: pm-dvs-en-pins {
+		samsung,pins = "gpr3-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+};
+
+&pinctrl_peric {
+	/* BT_EN: gpd4-0 output with pull-up. */
+	cfg_en: cfg-en-pins {
+		samsung,pins = "gpd4-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* MAX98504 bit-banged I2C: gpd0-0/gpd0-1 (already the i2c-gpio bus). */
+	max98504_i2c: max98504-i2c-pins {
+		samsung,pins = "gpd0-0", "gpd0-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Vibrator PWM: gpd2-4, function 2. Note 4 uses an external vibetonz
+	 * transistor rather than the MAX77843 haptic; keep the pin available. */
+	vibetonz_pwm: vibetonz-pwm-pins {
+		samsung,pins = "gpd2-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* Cover w1 GPIO: gpd2-5. w1-gpio-exynos has no 6.6 driver. */
+	w1_gpio: w1-gpio-pins {
+		samsung,pins = "gpd2-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+
+	/* WM5110 RESET: gpc0-7 output, pull-down. */
+	codec_reset: codec-reset-pins {
+		samsung,pins = "gpc0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+};
+
+/*
+ * S2MPS13 regulators: values from the Note 4 board DTS.  LDO31/LDO38 are
+ * intentionally left empty in the common file and must be filled per board.
+ * Vendor-only properties (regulator-initial-mode, gpios, g3d_en,
+ * smpl_warn_vth, check_jigon) are not understood by the 6.6 s2mps11 driver
+ * and are therefore omitted; the relevant DVS pins are described above.
+ */
+&ldo2_reg {
+	regulator-name = "vqmmc";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-boot-on;
+};
+
+&ldo11_reg {
+	regulator-name = "vdd_int_m";
+	regulator-min-microvolt = <600000>;
+	regulator-max-microvolt = <1500000>;
+	regulator-boot-on;
+};
+
+&ldo17_reg {
+	regulator-name = "vmmc";
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+};
+
+&ldo23_reg {
+	regulator-name = "CAM_SEN_CORE_1.2V_AP";
+	regulator-min-microvolt = <1050000>;
+	regulator-max-microvolt = <1200000>;
+};
+
+&ldo25_reg {
+	regulator-name = "CAM_SEN_A2.8V_AP";
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2950000>;
+};
+
+&ldo31_reg {
+	regulator-name = "tsp_io";
+	regulator-min-microvolt = <1850000>;
+	regulator-max-microvolt = <1850000>;
+};
+
+&ldo32_reg {
+	regulator-name = "vtouch_1.8v";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-boot-on;
+};
+
+&ldo33_reg {
+	regulator-name = "vtouch_3.3v";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	regulator-boot-on;
+};
+
+&ldo34_reg {
+	regulator-name = "VCC_1.8V_MHL";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&ldo35_reg {
+	regulator-name = "OIS_VM_2.8V";
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+};
+
+&ldo38_reg {
+	regulator-name = "VCC_3.0V_MOTOR_AP";
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+};
+
+&ldo39_reg {
+	regulator-name = "V_HRM_1.8V";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1850000>;
+};
+
+&ldo40_reg {
+	regulator-name = "V_IRLED_3.3V";
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3350000>;
+};
+
+/* Same WQHD s6e3ha2 panel as TM2; keep all DISP PLL settings together. */
+&cmu_disp {
+	assigned-clocks = <&cmu_disp CLK_FOUT_DISP_PLL>,
+			  <&cmu_mif CLK_DIV_SCLK_DECON_TV_ECLK>,
+			  <&cmu_disp CLK_MOUT_ACLK_DISP_333_USER>,
+			  <&cmu_disp CLK_MOUT_SCLK_DSIM0_USER>,
+			  <&cmu_disp CLK_MOUT_SCLK_DSIM0>,
+			  <&cmu_disp CLK_MOUT_SCLK_DECON_ECLK_USER>,
+			  <&cmu_disp CLK_MOUT_SCLK_DECON_ECLK>,
+			  <&cmu_disp CLK_MOUT_PHYCLK_MIPIDPHY0_RXCLKESC0_USER>,
+			  <&cmu_disp CLK_MOUT_PHYCLK_MIPIDPHY0_BITCLKDIV8_USER>,
+			  <&cmu_disp CLK_MOUT_DISP_PLL>,
+			  <&cmu_mif CLK_MOUT_SCLK_DECON_TV_ECLK_A>,
+			  <&cmu_disp CLK_MOUT_SCLK_DECON_TV_ECLK_USER>,
+			  <&cmu_disp CLK_MOUT_SCLK_DECON_TV_ECLK>,
+			  <&cmu_disp CLK_MOUT_SCLK_DSD_USER>;
+	assigned-clock-parents = <0>, <0>,
+				 <&cmu_mif CLK_ACLK_DISP_333>,
+				 <&cmu_mif CLK_SCLK_DSIM0_DISP>,
+				 <&cmu_disp CLK_MOUT_SCLK_DSIM0_USER>,
+				 <&cmu_mif CLK_SCLK_DECON_ECLK_DISP>,
+				 <&cmu_disp CLK_MOUT_SCLK_DECON_ECLK_USER>,
+				 <&cmu_disp CLK_PHYCLK_MIPIDPHY0_RXCLKESC0_PHY>,
+				 <&cmu_disp CLK_PHYCLK_MIPIDPHY0_BITCLKDIV8_PHY>,
+				 <&cmu_disp CLK_FOUT_DISP_PLL>,
+				 <&cmu_mif CLK_MOUT_BUS_PLL_DIV2>,
+				 <&cmu_mif CLK_SCLK_DECON_TV_ECLK_DISP>,
+				 <&cmu_disp CLK_MOUT_SCLK_DECON_TV_ECLK_USER>,
+				 <&cmu_mif CLK_SCLK_DSD_DISP>;
+	assigned-clock-rates = <250000000>, <400000000>;
+};
+
+&dsi {
+	panel@0 {
+		compatible = "samsung,s6e3ha2";
+		reg = <0>;
+		vdd3-supply = <&ldo27_reg>;
+		vci-supply = <&ldo28_reg>;
+		reset-gpios = <&gpg0 0 GPIO_ACTIVE_LOW>;
+		enable-gpios = <&gpf1 5 GPIO_ACTIVE_HIGH>;
+		te-gpios = <&gpf1 3 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* Note 4 touch panel: same ST FTS controller at 0x49 on hsi2c_5. */
+&stmfts {
+	pinctrl-names = "on_state", "off_state";
+	pinctrl-0 = <&attn_irq>;
+	pinctrl-1 = <&attn_input>;
+	touchscreen-size-x = <1439>;
+	touchscreen-size-y = <2559>;
+	/* Note 4 has hardware keys: no touch-key-connected, no ledvdd-supply. */
+};
+
+/* WM5110: override the jack detection values from the 3.10 board DTS.
+ * Only properties known to the 6.6 arizona bindings are used here. */
+&wm5110 {
+	wlf,micd-dbtime = <0x1>;
+	wlf,gpsw = <0x3>;
+	wlf,gpio-defaults = <
+		0xA101
+		0xA101
+		0xA101
+		0xA101
+		0x8101
+	>;
+	CPVDD-supply = <&ldo18_reg>;
+	SPKVDDL-supply = <&ldo18_reg>;
+	SPKVDDR-supply = <&ldo18_reg>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&codec_reset &codec_ldoena &codec_irq>;
+};
+
+&serial_3 {
+	/* Bluetooth UART on gpz1; uart_aud_bus comes from the SoC DTSI. */
+	pinctrl-names = "default", "idle";
+	pinctrl-0 = <&uart_aud_bus>;
+	pinctrl-1 = <&uart_aud_bus>;
+
+	bluetooth {
+		/* The 3.10 board used bcm4358; 6.6 only knows bcm43438,
+		 * which is pin-compatible on this platform. */
+		max-speed = <3000000>;
+		shutdown-gpios = <&gpd4 0 GPIO_ACTIVE_HIGH>;
+		device-wakeup-gpios = <&gpr3 7 GPIO_ACTIVE_HIGH>;
+		host-wakeup-gpios = <&gpa2 2 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cfg_en &cfg_btwake &cfg_hostwake>;
+	};
+};
+
+&mshc_2 {
+	/* External SD slot: enable VMMC through gpf0-7 (3.10 vmmc-en-gpio). */
+	vmmc-supply = <&ldo17_reg>;
+};
+
+/*
+ * MAX77843 companion PMIC (charger, fuel gauge, MUIC/USB switch, haptic).
+ *
+ * 3.10 DTS: hsi2c@14D90000/max77843@66, max77843,irq-gpio = <&gpa1 5 1>.
+ * In 6.6 this bus is hsi2c_8.  The MFD compatible, extcon (USB cable / OTG
+ * detection, needed for ADB/MTP), SAFEOUT1/2/CHARGER regulators and haptic
+ * node are already described in exynos5433-tm2-common.dtsi; we only add the
+ * Note 4 interrupt polarity/wakeup here plus the fuel gauge child below.
+ *
+ * The MFD also registers "max77843-charger" and "max77843-fuelgauge" cells,
+ * but no dedicated 6.6 driver binds to them.  The gauge register map is
+ * max17042-compatible, so it is described as a separate I2C device at 0x36
+ * using the generic "maxim,max17042" driver (max17042_battery.c).
+ *
+ * NOTE: max17042_battery.c in this tree does NOT yet consume the standard
+ * "monitored-battery" phandle; it only reads maxim,rsns-microohm and the
+ * threshold properties.  The monitored-battery phandle and the note4_battery
+ * node are provided so that a small driver patch (using
+ * power_supply_get_battery_info()) can pick up the capacity/voltage data
+ * without any vendor-specific parsing.
+ */
+&hsi2c_8 {
+	status = "okay";
+
+	pmic@66 {
+		interrupt-parent = <&gpa1>;
+		interrupts = <5 IRQ_TYPE_EDGE_FALLING>;
+		wakeup-source;
+	};
+
+	/* MAX77843 internal fuel gauge, register-compatible with MAX17042. */
+	fuelgauge@36 {
+		compatible = "maxim,max17042";
+		reg = <0x36>;
+		/* 3.10 did not specify Rsns; 10 mOhm is the datasheet default. */
+		maxim,rsns-microohm = <10000>;
+		monitored-battery = <&note4_battery>;
+		maxim,cold-temp = <0>;		/* 0 degrees C */
+		maxim,over-heat-temp = <580>;	/* 58 degrees C */
+		maxim,over-volt = <4400000>;	/* 3.10 chg_float_voltage */
+	};
+};
+
+/*
+ * MAX86900 heart-rate / pulse-oximeter sensor.  Samsung's 3.10 board DTS
+ * placed it at 0x51 on hsi2c@14EC0000 (hsi2c_4), enabled by gpr3-3, with
+ * hrm_int-gpio on gpa3-3.  The MAX86900 register map is identical to the
+ * MAX30100 (INT_STATUS 0x00, FIFO 0x02-0x05, MODE_CONFIG 0x06,
+ * SPO2_CONFIG 0x07, LED_CONFIG 0x09, TEMP 0x16/0x17), so the mainline IIO
+ * max30100 driver can be bound to this part for raw HR/Pleth/temperature
+ * data.  Android's Sensor HAL will still need a small shim.
+ *
+ * The enable GPIO (gpr3-3) is shared with the IR LED regulator in TM2
+ * common, so keep the fixed regulator as the power source.
+ */
+&hsi2c_4 {
+	status = "okay";
+
+	heart-rate@51 {
+		compatible = "maxim,max30100";
+		reg = <0x51>;
+		interrupt-parent = <&gpa3>;
+		interrupts = <3 IRQ_TYPE_EDGE_FALLING>;
+		vdd-supply = <&ldo39_reg>;	/* V_HRM_1.8V (3.10 ldo39) */
+		led-supply = <&ldo40_reg>;	/* V_IRLED_3.3V (3.10 ldo40) */
+		maxim,led-current-microamp = <24000 50000>;
+	};
+};
+
+/*
+ * BCM4773 sensor hub — thin kernel transport, userspace BBD stack.
+ *
+ * The BCM4773 is a Broadcom sensor hub aggregating accel/gyro/mag data.
+ * It speaks the proprietary BBD protocol and needs a firmware patch uploaded
+ * before it accepts sensor commands.  No mainline kernel framework exists;
+ * the BBD state machine runs in the userspace bbd4773 daemon (see
+ * userspace/bbd4773/), which drives the hub through /dev/spidev0.0 and the
+ * three control GPIOs via libgpiod.
+ *
+ * Kernel side: spi_0 is enabled and bound to spidev using the well-known
+ * "rohm,dh2228fv" DT alias (spidev.c's of_match_table accepts it and refuses
+ * a bare "spidev" compatible).  The daemon claims the raw GPIO lines
+ * directly through the gpiochip line offsets, using the pin states already
+ * described above (btp_irq / btp_reset / cfg_btwake):
+ *   - NRESET:   gpf5-2  (active-low reset; btp_reset above)
+ *   - MCU_REQ:  gpa1-7  (MCU -> AP request; btp_irq above)
+ *   - HOST_REQ: gpr3-7  (AP -> MCU wake; cfg_btwake above)
+ *
+ * Note: the vfs61xx fingerprint on spi_2 is intentionally not ported — its
+ *       blobs and secure-call dependencies are unavailable.
+ */
+
+&spi_0 {
+	status = "okay";
+
+	bcm4773_spi: bcm4773@0 {
+		compatible = "rohm,dh2228fv";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+	};
+};

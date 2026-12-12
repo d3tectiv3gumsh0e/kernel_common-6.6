@@ -1,0 +1,3 @@
+#ifndef _BBDSHIM_LINUX_FCNTL_H_
+#define _BBDSHIM_LINUX_FCNTL_H_
+#endif

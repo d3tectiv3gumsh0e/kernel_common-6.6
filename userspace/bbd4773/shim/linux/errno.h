@@ -1,0 +1,3 @@
+#ifndef _BBDSHIM_LINUX_ERRNO_H_
+#define _BBDSHIM_LINUX_ERRNO_H_
+#endif

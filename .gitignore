@@ -169,3 +169,10 @@ sphinx_*/
 
 # Rust analyzer configuration
 /rust-project.json
+
+# trelte (N910) local build artifacts
+/boot-trelte*.img
+/arch/arm64/boot/Image.gz-dtb
+/arch/arm64/boot/exynos5433-trelte-boot.img
+/userspace/bbd4773/bbd4773
+/userspace/bbd4773/bbd4773.arm64

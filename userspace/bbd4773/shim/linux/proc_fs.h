@@ -1,0 +1,3 @@
+#ifndef _BBDSHIM_LINUX_PROC_FS_H_
+#define _BBDSHIM_LINUX_PROC_FS_H_
+#endif

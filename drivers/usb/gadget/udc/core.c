@@ -704,7 +704,10 @@ out:
 }
 EXPORT_SYMBOL_GPL(usb_gadget_vbus_disconnect);
 
+/* Defined only when CONFIG_USB is enabled (kernel/printk/sysctl.c). */
+#if IS_ENABLED(CONFIG_USB)
 extern int deny_new_usb;
+#endif
 
 static int usb_gadget_connect_locked(struct usb_gadget *gadget)
 	__must_hold(&gadget->udc->connect_lock)
@@ -716,11 +719,13 @@ static int usb_gadget_connect_locked(struct usb_gadget *gadget)
 		goto out;
 	}
 
+#if IS_ENABLED(CONFIG_USB)
 	if (deny_new_usb) {
 		dev_err(&gadget->dev, "blocked USB gadget connection\n");
 		ret = -EPERM;
 		goto out;
 	}
+#endif
 
 	if (gadget->deactivated || !gadget->udc->allow_connect || !gadget->udc->started) {
 		/*

@@ -1,0 +1,3 @@
+#ifndef _BBDSHIM_LINUX_SYSFS_H_
+#define _BBDSHIM_LINUX_SYSFS_H_
+#endif

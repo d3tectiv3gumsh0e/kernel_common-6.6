@@ -1,0 +1,3 @@
+#ifndef _BBDSHIM_LINUX_MEMORY_H_
+#define _BBDSHIM_LINUX_MEMORY_H_
+#endif
